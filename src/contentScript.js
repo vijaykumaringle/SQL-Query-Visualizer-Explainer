@@ -1,25 +1,51 @@
 (function() {
   'use strict';
 
-  // Ensure dependencies are loaded
-  if (typeof window.looksLikeSql !== 'function' || 
-      typeof window.parseSql !== 'function' || 
-      typeof window.explainSql !== 'function') {
-    console.error('SQL Visualizer: sqlParser.js not loaded');
-    return;
-  }
-
-  if (typeof window.buildMermaidGraph !== 'function' || 
-      typeof window.renderGraph !== 'function') {
-    console.error('SQL Visualizer: visualizer.js not loaded');
-    return;
+  /**
+   * Wait for required dependencies to be loaded before initializing.
+   * This handles cases where scripts load asynchronously.
+   */
+  function waitForDependencies(maxAttempts = 50, delay = 100) {
+    return new Promise((resolve, reject) => {
+      let attempts = 0;
+      
+      function check() {
+        attempts++;
+        
+        const hasParser = typeof window.looksLikeSql === 'function' && 
+                         typeof window.parseSql === 'function' && 
+                         typeof window.explainSql === 'function';
+        
+        const hasVisualizer = typeof window.buildMermaidGraph === 'function' && 
+                             typeof window.renderGraph === 'function';
+        
+        if (hasParser && hasVisualizer) {
+          console.log('SQL Visualizer: All dependencies loaded');
+          resolve();
+        } else if (attempts >= maxAttempts) {
+          console.error('SQL Visualizer: Dependencies not loaded after', attempts, 'attempts');
+          console.error('SQL Visualizer: Parser available:', hasParser);
+          console.error('SQL Visualizer: Visualizer available:', hasVisualizer);
+          reject(new Error('Dependencies not loaded'));
+        } else {
+          setTimeout(check, delay);
+        }
+      }
+      
+      check();
+    });
   }
 
   /**
    * Entry point: scan page for SQL code blocks and attach controls.
    */
   function initSqlVisualizer() {
-    tryAttachToExistingBlocks();
+    console.log('SQL Visualizer: Initializing on', window.location.href);
+    
+    // Wait a bit for page to fully render, then scan
+    setTimeout(() => {
+      tryAttachToExistingBlocks();
+    }, 500);
 
     // On GitHub/Bitbucket, content for PRs and diffs is often dynamically loaded.
     // Use a MutationObserver to catch new code blocks.
@@ -27,15 +53,26 @@
       for (const m of mutations) {
         for (const node of m.addedNodes) {
           if (!(node instanceof HTMLElement)) continue;
-          tryAttachToExistingBlocks(node);
+          // Only scan if it's a code-related element or contains code elements
+          if (node.tagName === 'CODE' || node.tagName === 'PRE' || 
+              node.querySelector('code, pre') || 
+              node.classList.contains('blob-code') ||
+              node.classList.contains('highlight')) {
+            tryAttachToExistingBlocks(node);
+          }
         }
       }
     });
 
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true
-    });
+    if (document.body) {
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true
+      });
+      console.log('SQL Visualizer: MutationObserver started');
+    } else {
+      console.warn('SQL Visualizer: document.body not available yet');
+    }
   }
 
   /**
@@ -44,17 +81,27 @@
    */
   function tryAttachToExistingBlocks(root = document) {
     // GitHub code blocks in diffs and files are typically <pre><code>...</code></pre>
-    const codeBlocks = root.querySelectorAll("pre > code, code, .blob-code-inner");
+    // Also check for markdown code blocks and GitHub's syntax highlighting
+    const codeBlocks = root.querySelectorAll("pre > code, code.hljs, code[class*='language'], .blob-code-inner, td.blob-code-inner > code");
+    let foundCount = 0;
+    
     codeBlocks.forEach(codeEl => {
       if (!(codeEl instanceof HTMLElement)) return;
       if (codeEl.dataset.sqlveDecorated === "1") return;
 
       const text = codeEl.innerText || codeEl.textContent || "";
+      if (!text.trim()) return; // Skip empty code blocks
+      
       if (!window.looksLikeSql(text)) return;
 
       codeEl.dataset.sqlveDecorated = "1";
       attachBadges(codeEl, text);
+      foundCount++;
     });
+    
+    if (foundCount > 0) {
+      console.log('SQL Visualizer: Found', foundCount, 'SQL code block(s)');
+    }
   }
 
   /**
@@ -284,10 +331,21 @@
     return { contentEl, graphContainer };
   }
 
-  // Initialize when DOM is ready
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initSqlVisualizer);
-  } else {
-    initSqlVisualizer();
+  // Initialize when DOM is ready and dependencies are loaded
+  function initialize() {
+    waitForDependencies()
+      .then(() => {
+        if (document.readyState === "loading") {
+          document.addEventListener("DOMContentLoaded", initSqlVisualizer);
+        } else {
+          initSqlVisualizer();
+        }
+      })
+      .catch(err => {
+        console.error('SQL Visualizer: Failed to initialize', err);
+      });
   }
+  
+  // Start initialization
+  initialize();
 })();

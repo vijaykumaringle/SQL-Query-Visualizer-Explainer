@@ -5,6 +5,8 @@
 (function() {
   'use strict';
   
+  console.log('SQL Visualizer: injector.js loaded');
+  
   // TODO: If you have a browser-ready pg-query-parser WASM bundle:
   // 1. Place it in vendor/pg-query-parser/pg-query-parser.js
   // 2. Uncomment and adapt the code below:
