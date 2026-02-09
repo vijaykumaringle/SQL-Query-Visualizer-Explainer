@@ -226,15 +226,34 @@
       console.log('SQL Visualizer: Graph definition', graphDef);
       graphContainer.innerHTML = "";
 
+      const graphTitleRow = document.createElement("div");
+      graphTitleRow.style.display = "flex";
+      graphTitleRow.style.justifyContent = "space-between";
+      graphTitleRow.style.alignItems = "center";
+      graphTitleRow.style.marginBottom = "4px";
+
       const graphTitle = document.createElement("div");
       graphTitle.className = "sqlve-section-title";
       graphTitle.textContent = "Schema relationships";
+      graphTitleRow.appendChild(graphTitle);
 
-      graphContainer.appendChild(graphTitle);
+      const downloadBtn = document.createElement("button");
+      downloadBtn.className = "sqlve-download-button";
+      downloadBtn.innerHTML = "⬇ Download";
+      downloadBtn.setAttribute("title", "Download diagram as SVG");
+      downloadBtn.addEventListener("click", () => {
+        downloadDiagram(graphContainer, parsed.normalizedSql || rawSql, graphDef);
+      });
+      graphTitleRow.appendChild(downloadBtn);
+
+      graphContainer.appendChild(graphTitleRow);
 
       const graphInner = document.createElement("div");
       graphInner.className = "sqlve-graph-container";
       graphContainer.appendChild(graphInner);
+      
+      // Store graphDef on container for download access
+      graphContainer.dataset.graphDef = graphDef;
 
       try {
         await window.renderGraph(graphInner, graphDef);
@@ -292,16 +311,27 @@
       }
     });
 
+    const fullscreenBtn = document.createElement("button");
+    fullscreenBtn.className = "sqlve-icon-button";
+    fullscreenBtn.innerHTML = "⛶"; // Fullscreen icon
+    fullscreenBtn.setAttribute("aria-label", "Toggle fullscreen");
+    fullscreenBtn.setAttribute("title", "Toggle fullscreen");
+    fullscreenBtn.addEventListener("click", () => {
+      toggleFullscreen(panel);
+    });
+
     const closeBtn = document.createElement("button");
     closeBtn.className = "sqlve-icon-button";
     closeBtn.textContent = "×";
     closeBtn.setAttribute("aria-label", "Close");
     closeBtn.addEventListener("click", () => {
       panel.style.display = "none";
+      panel.classList.remove("sqlve-panel-fullscreen");
     });
 
     headerButtons.appendChild(explainBtn);
     headerButtons.appendChild(visualizeBtn);
+    headerButtons.appendChild(fullscreenBtn);
     headerButtons.appendChild(closeBtn);
 
     header.appendChild(title);
@@ -329,6 +359,120 @@
     const contentEl = panel.querySelector('[data-sqlve-section="content"]');
     const graphContainer = panel.querySelector('[data-sqlve-section="graph"]');
     return { contentEl, graphContainer };
+  }
+
+  /**
+   * Toggle fullscreen mode for the panel
+   * @param {HTMLElement} panel
+   */
+  function toggleFullscreen(panel) {
+    const isFullscreen = panel.classList.contains("sqlve-panel-fullscreen");
+    const fullscreenBtn = panel.querySelector('.sqlve-icon-button[aria-label="Toggle fullscreen"]');
+    
+    if (isFullscreen) {
+      panel.classList.remove("sqlve-panel-fullscreen");
+      if (fullscreenBtn) {
+        fullscreenBtn.innerHTML = "⛶";
+        fullscreenBtn.setAttribute("title", "Toggle fullscreen");
+      }
+    } else {
+      panel.classList.add("sqlve-panel-fullscreen");
+      if (fullscreenBtn) {
+        fullscreenBtn.innerHTML = "⊟"; // Exit fullscreen icon
+        fullscreenBtn.setAttribute("title", "Exit fullscreen");
+      }
+    }
+  }
+
+  /**
+   * Download the diagram as SVG file
+   * @param {HTMLElement} graphContainer
+   * @param {string} sqlQuery
+   * @param {string} graphDef
+   */
+  async function downloadDiagram(graphContainer, sqlQuery, graphDef) {
+    try {
+      const graphInner = graphContainer.querySelector('.sqlve-graph-container');
+      if (!graphInner) {
+        console.error('SQL Visualizer: Graph container not found');
+        return;
+      }
+
+      // Try to get SVG from rendered Mermaid diagram
+      const svgElement = graphInner.querySelector('svg');
+      
+      if (svgElement) {
+        // Clone the SVG to avoid modifying the original
+        const clonedSvg = svgElement.cloneNode(true);
+        
+        // Ensure proper dimensions for export
+        const bbox = svgElement.getBBox();
+        if (!clonedSvg.getAttribute('viewBox') && bbox.width && bbox.height) {
+          clonedSvg.setAttribute('viewBox', `${bbox.x} ${bbox.y} ${bbox.width} ${bbox.height}`);
+          clonedSvg.setAttribute('width', bbox.width);
+          clonedSvg.setAttribute('height', bbox.height);
+        }
+        
+        // Add styles if missing (Mermaid sometimes puts styles in a separate element)
+        const styleElement = document.querySelector('style[data-mermaid]');
+        if (styleElement) {
+          const styleClone = styleElement.cloneNode(true);
+          clonedSvg.insertBefore(styleClone, clonedSvg.firstChild);
+        }
+        
+        // Convert SVG to blob
+        const svgData = new XMLSerializer().serializeToString(clonedSvg);
+        const svgBlob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
+        
+        // Create download link
+        const url = URL.createObjectURL(svgBlob);
+        const link = document.createElement('a');
+        link.href = url;
+        
+        // Generate filename from SQL query (first few words)
+        const filename = sqlQuery
+          .substring(0, 50)
+          .replace(/[^a-z0-9]/gi, '_')
+          .replace(/_+/g, '_')
+          .toLowerCase() || 'sql_diagram';
+        
+        link.download = `${filename}_diagram.svg`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        
+        console.log('SQL Visualizer: Diagram downloaded as SVG');
+      } else {
+        // Fallback: download as text file with Mermaid code
+        const mermaidCode = graphDef || graphContainer.dataset.graphDef || graphInner.textContent;
+        if (mermaidCode) {
+          const blob = new Blob([mermaidCode], { type: 'text/plain' });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          
+          const filename = sqlQuery
+            .substring(0, 50)
+            .replace(/[^a-z0-9]/gi, '_')
+            .replace(/_+/g, '_')
+            .toLowerCase() || 'sql_diagram';
+          
+          link.download = `${filename}_diagram.mmd`;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+          
+          console.log('SQL Visualizer: Diagram downloaded as Mermaid code');
+        } else {
+          alert('No diagram data available to download');
+        }
+      }
+    } catch (e) {
+      console.error('SQL Visualizer: Download error', e);
+      alert('Failed to download diagram: ' + e.message);
+    }
   }
 
   // Initialize when DOM is ready and dependencies are loaded

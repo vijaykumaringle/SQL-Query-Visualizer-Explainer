@@ -41,6 +41,18 @@
   flex-direction: column;
   overflow: hidden;
   z-index: 999999;
+  transition: all 0.3s ease;
+}
+
+.sqlve-panel-fullscreen {
+  right: 0 !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  top: 0 !important;
+  width: 100vw !important;
+  max-height: 100vh !important;
+  height: 100vh !important;
+  border-radius: 0 !important;
 }
 
 .sqlve-panel-header {
@@ -111,6 +123,35 @@
   border-radius: 6px;
   padding: 6px 8px;
   max-height: 200px;
+  overflow: auto;
+}
+
+.sqlve-panel-fullscreen .sqlve-graph-container {
+  max-height: calc(100vh - 200px);
+  min-height: 400px;
+}
+
+.sqlve-download-button {
+  border: 1px solid rgba(31, 111, 235, 0.4);
+  background: rgba(31, 111, 235, 0.08);
+  color: #1f6feb;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: background 0.2s ease;
+}
+
+.sqlve-download-button:hover {
+  background: rgba(31, 111, 235, 0.15);
+}
+
+.sqlve-panel-fullscreen .sqlve-panel-body {
+  max-height: calc(100vh - 60px);
   overflow: auto;
 }
 
