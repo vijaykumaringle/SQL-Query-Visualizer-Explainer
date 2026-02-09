@@ -102,45 +102,69 @@
   function extractTablesHeuristically(sql) {
     const tables = [];
     
+    // Normalize SQL to uppercase for pattern matching, but preserve original for extraction
+    const upperSql = sql.toUpperCase();
+    
     // Extract FROM clause table
     // Match: FROM table_name [AS alias] or FROM table_name alias
-    const fromRegex = /\bFROM\s+([A-Z0-9_."`]+)(?:\s+AS\s+([A-Z0-9_"`]+)|\s+([A-Z0-9_"`]+))?/gi;
-    let fromMatch = fromRegex.exec(sql);
-    if (fromMatch) {
+    // Supports: schema.table, "quoted names", backticks, and various alias formats
+    const fromRegex = /\bFROM\s+([A-Za-z0-9_."`\[\]]+(?:\.[A-Za-z0-9_."`\[\]]+)?)\s*(?:AS\s+)?([A-Za-z0-9_"`\[\]]+)?/gi;
+    let fromMatch;
+    while ((fromMatch = fromRegex.exec(sql)) !== null) {
       const tableName = stripQuotes(fromMatch[1]);
-      const alias = stripQuotes(fromMatch[2] || fromMatch[3] || "");
-      if (tableName) {
+      // Check if there's an alias (group 2) - it should be a simple identifier, not part of the table name
+      let alias = fromMatch[2] ? stripQuotes(fromMatch[2]) : "";
+      
+      // If alias looks like it might be part of a schema.table.name pattern, ignore it
+      // Also check if the "alias" is actually a JOIN keyword
+      if (alias && /^(INNER|LEFT|RIGHT|FULL|CROSS|JOIN|WHERE|GROUP|ORDER|HAVING)$/i.test(alias)) {
+        alias = "";
+      }
+      
+      if (tableName && !/^(SELECT|WHERE|GROUP|ORDER|HAVING)$/i.test(tableName)) {
         tables.push({
           name: tableName,
-          alias: alias || tableName
+          alias: alias || tableName.split('.').pop() // Use last part of schema.table as default alias
         });
+        break; // Only take first FROM match
       }
     }
 
     // Extract JOIN tables
-    // Match: JOIN table_name [AS alias] or JOIN table_name alias
-    const joinRegex = /\b(?:INNER\s+|LEFT\s+|RIGHT\s+|FULL\s+)?JOIN\s+([A-Z0-9_."`]+)(?:\s+AS\s+([A-Z0-9_"`]+)|\s+([A-Z0-9_"`]+))?/gi;
+    // Match: [INNER|LEFT|RIGHT|FULL] JOIN table_name [AS alias] or JOIN table_name alias
+    const joinRegex = /\b(?:INNER\s+|LEFT\s+|RIGHT\s+|FULL\s+|CROSS\s+)?JOIN\s+([A-Za-z0-9_."`\[\]]+(?:\.[A-Za-z0-9_."`\[\]]+)?)\s*(?:AS\s+)?([A-Za-z0-9_"`\[\]]+)?/gi;
     let match;
     while ((match = joinRegex.exec(sql)) !== null) {
       const tableName = stripQuotes(match[1]);
-      const alias = stripQuotes(match[2] || match[3] || "");
-      if (tableName) {
+      let alias = match[2] ? stripQuotes(match[2]) : "";
+      
+      // Check if alias is actually part of ON clause or another keyword
+      if (alias && /^(ON|WHERE|GROUP|ORDER|HAVING)$/i.test(alias)) {
+        alias = "";
+      }
+      
+      if (tableName && !/^(SELECT|WHERE|GROUP|ORDER|HAVING)$/i.test(tableName)) {
         tables.push({
           name: tableName,
-          alias: alias || tableName
+          alias: alias || tableName.split('.').pop() // Use last part of schema.table as default alias
         });
       }
     }
 
-    // Deduplicate by name+alias
+    // Deduplicate by name+alias, but prefer entries with explicit aliases
     const key = t => `${t.name}::${t.alias || ""}`;
     const seen = new Set();
-    return tables.filter(t => {
+    const deduplicated = [];
+    
+    tables.forEach(t => {
       const k = key(t);
-      if (seen.has(k)) return false;
-      seen.add(k);
-      return true;
+      if (!seen.has(k)) {
+        seen.add(k);
+        deduplicated.push(t);
+      }
     });
+    
+    return deduplicated;
   }
 
   /**
@@ -151,25 +175,41 @@
   function extractJoinsHeuristically(sql) {
     const joins = [];
     
-    // First, get the FROM table name (will be used as left side of first join)
-    const fromTableMatch = sql.match(/\bFROM\s+([A-Z0-9_."`]+)(?:\s+AS\s+([A-Z0-9_"`]+)|\s+([A-Z0-9_"`]+))?/i);
-    const fromTable = fromTableMatch ? (stripQuotes(fromTableMatch[2] || fromTableMatch[3] || fromTableMatch[1]) || stripQuotes(fromTableMatch[1])) : null;
+    // First, get the FROM table name and alias (will be used as left side of first join)
+    const fromTableMatch = sql.match(/\bFROM\s+([A-Za-z0-9_."`\[\]]+(?:\.[A-Za-z0-9_."`\[\]]+)?)\s*(?:AS\s+)?([A-Za-z0-9_"`\[\]]+)?/i);
+    let fromTable = null;
+    if (fromTableMatch) {
+      const fromTableName = stripQuotes(fromTableMatch[1]);
+      const fromAlias = fromTableMatch[2] ? stripQuotes(fromTableMatch[2]) : "";
+      // Check if alias is actually a JOIN keyword
+      if (fromAlias && !/^(INNER|LEFT|RIGHT|FULL|CROSS|JOIN|WHERE|GROUP|ORDER|HAVING)$/i.test(fromAlias)) {
+        fromTable = fromAlias;
+      } else {
+        fromTable = fromTableName.split('.').pop(); // Use last part of schema.table
+      }
+    }
     
     // Extract JOIN ... ON conditions
-    // Match: JOIN table [AS alias] ON condition
-    const onRegex = /\b(?:INNER\s+|LEFT\s+|RIGHT\s+|FULL\s+)?JOIN\s+([A-Z0-9_."`]+)(?:\s+AS\s+([A-Z0-9_"`]+)|\s+([A-Z0-9_"`]+))?\s+ON\s+([^;]+?)(?=\s+\b(?:INNER\s+|LEFT\s+|RIGHT\s+|FULL\s+)?JOIN\b|\s+WHERE\b|\s+GROUP\s+BY\b|\s+ORDER\s+BY\b|$)/gi;
+    // Match: [INNER|LEFT|RIGHT|FULL] JOIN table [AS alias] ON condition
+    const onRegex = /\b(?:INNER\s+|LEFT\s+|RIGHT\s+|FULL\s+|CROSS\s+)?JOIN\s+([A-Za-z0-9_."`\[\]]+(?:\.[A-Za-z0-9_."`\[\]]+)?)\s*(?:AS\s+)?([A-Za-z0-9_"`\[\]]+)?\s+ON\s+([^;]+?)(?=\s+\b(?:INNER\s+|LEFT\s+|RIGHT\s+|FULL\s+|CROSS\s+)?JOIN\b|\s+WHERE\b|\s+GROUP\s+BY\b|\s+ORDER\s+BY\b|\s+HAVING\b|$)/gi;
     let m;
     let lastRightTable = fromTable;
     
     while ((m = onRegex.exec(sql)) !== null) {
       const rightTableName = stripQuotes(m[1]);
-      const rightTableAlias = stripQuotes(m[2] || m[3] || "");
-      const rightTable = rightTableAlias || rightTableName;
-      const condition = m[4].trim();
+      let rightTableAlias = m[2] ? stripQuotes(m[2]) : "";
+      
+      // Check if alias is actually part of ON clause
+      if (rightTableAlias && /^(ON|WHERE|GROUP|ORDER|HAVING)$/i.test(rightTableAlias)) {
+        rightTableAlias = "";
+      }
+      
+      const rightTable = rightTableAlias || rightTableName.split('.').pop();
+      const condition = m[3] ? m[3].trim() : "";
       
       const rel = parseConditionForRelationship(condition);
       if (rel && rel.left && rel.right) {
-        // Use the parsed relationship
+        // Use the parsed relationship - it already has left and right table aliases
         joins.push(rel);
         lastRightTable = rel.right;
       } else {
@@ -177,7 +217,7 @@
         joins.push({
           left: lastRightTable || "?",
           right: rightTable,
-          condition: condition.substring(0, 50) // Limit length
+          condition: condition.substring(0, 80) // Limit length
         });
         lastRightTable = rightTable;
       }
@@ -198,9 +238,13 @@
    * @returns {{ left: string, right: string, condition: string } | null}
    */
   function parseConditionForRelationship(cond) {
+    if (!cond) return null;
+    
     // Match patterns like: table1.column = table2.column
     // Supports quoted identifiers: "table1"."column" = "table2"."column"
-    const simpleEq = /([A-Z0-9_"`]+)\.([A-Z0-9_"`]+)\s*=\s*([A-Z0-9_"`]+)\.([A-Z0-9_"`]+)/i;
+    // Also handles: table1.column = table2.column AND table1.col2 = table2.col2
+    // We'll take the first equality condition
+    const simpleEq = /([A-Za-z0-9_"`\[\]]+)\.([A-Za-z0-9_"`\[\]]+)\s*=\s*([A-Za-z0-9_"`\[\]]+)\.([A-Za-z0-9_"`\[\]]+)/i;
     const m = cond.match(simpleEq);
     if (!m) return null;
 
@@ -208,6 +252,9 @@
     const rightTable = stripQuotes(m[3]);
 
     if (!leftTable || !rightTable) return null;
+    
+    // Don't treat column names as table names
+    if (leftTable === rightTable) return null;
 
     return {
       left: leftTable,

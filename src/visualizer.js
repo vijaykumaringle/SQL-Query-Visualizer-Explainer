@@ -20,34 +20,86 @@
 
       let graph = "graph LR\n";
 
-      // Nodes
+      // Create a map of table aliases/names to their full table info for quick lookup
+      const tableMap = new Map();
       tables.forEach(t => {
-        const id = sanitizeId(t.alias || t.name);
-        const label = t.alias && t.alias !== t.name ? `${t.name} as ${t.alias}` : t.name;
+        const alias = t.alias || t.name.split('.').pop();
+        const name = t.name;
+        tableMap.set(alias.toLowerCase(), t);
+        tableMap.set(name.toLowerCase(), t);
+        // Also add the last part of schema.table names
+        if (name.includes('.')) {
+          const lastPart = name.split('.').pop();
+          tableMap.set(lastPart.toLowerCase(), t);
+        }
+      });
+
+      // Helper to find table by alias or name
+      function findTable(identifier) {
+        if (!identifier || identifier === "?") return null;
+        const key = identifier.toLowerCase();
+        return tableMap.get(key) || null;
+      }
+
+      // Helper to get sanitized ID for a table
+      function getTableId(table) {
+        if (!table) return null;
+        return sanitizeId(table.alias || table.name.split('.').pop());
+      }
+
+      // Nodes - create nodes for all tables
+      tables.forEach(t => {
+        const id = getTableId(t);
+        const displayName = t.name.split('.').pop(); // Show just table name, not schema
+        const label = t.alias && t.alias !== displayName ? `${displayName} as ${t.alias}` : displayName;
         graph += `  ${id}["${escapeLabel(label)}"]\n`;
       });
 
       // Edges - create connections between tables
       if (joins.length > 0) {
         joins.forEach((j, idx) => {
-          const leftId = sanitizeId(j.left === "?" ? (tables[0]?.alias || tables[0]?.name || "table1") : j.left);
-          const rightId = sanitizeId(j.right);
-          const label = j.condition ? escapeLabel(j.condition.substring(0, 25)) : `join ${idx + 1}`;
-          graph += `  ${leftId} -->|${label}| ${rightId}\n`;
+          // Try to find the left table
+          let leftTable = findTable(j.left);
+          if (!leftTable && tables.length > 0) {
+            // Fallback to first table if left not found
+            leftTable = tables[0];
+          }
+          
+          // Try to find the right table
+          let rightTable = findTable(j.right);
+          
+          if (leftTable && rightTable) {
+            const leftId = getTableId(leftTable);
+            const rightId = getTableId(rightTable);
+            
+            // Only create edge if nodes are different
+            if (leftId !== rightId) {
+              const label = j.condition ? escapeLabel(j.condition.substring(0, 30)) : `join ${idx + 1}`;
+              graph += `  ${leftId} -->|${label}| ${rightId}\n`;
+            }
+          } else if (rightTable) {
+            // Right table found but left not found - connect to first table
+            const leftId = tables.length > 0 ? getTableId(tables[0]) : "table1";
+            const rightId = getTableId(rightTable);
+            const label = j.condition ? escapeLabel(j.condition.substring(0, 30)) : `join ${idx + 1}`;
+            graph += `  ${leftId} -->|${label}| ${rightId}\n`;
+          }
         });
       } else if (tables.length > 1) {
         // If multiple tables but no explicit joins, connect them sequentially
         for (let i = 0; i < tables.length - 1; i++) {
-          const leftId = sanitizeId(tables[i].alias || tables[i].name);
-          const rightId = sanitizeId(tables[i + 1].alias || tables[i + 1].name);
-          graph += `  ${leftId} --> ${rightId}\n`;
+          const leftId = getTableId(tables[i]);
+          const rightId = getTableId(tables[i + 1]);
+          if (leftId && rightId && leftId !== rightId) {
+            graph += `  ${leftId} --> ${rightId}\n`;
+          }
         }
       }
 
       if (!tables.length && !joins.length) {
         graph += "  A[Query] --> B[No tables detected]\n";
       } else if (tables.length === 1) {
-        // Single table, no connections needed
+        // Single table, no connections needed - graph already has the node
       }
 
       return graph;
