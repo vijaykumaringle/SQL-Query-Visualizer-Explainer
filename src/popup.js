@@ -46,9 +46,30 @@
         }
 
         if (mode === "visualize" || mode === "both") {
-          const def = window.buildMermaidGraph(parsed);
+          graphEl.innerHTML = "";
+          
+          const graphHeader = document.createElement("div");
+          graphHeader.style.display = "flex";
+          graphHeader.style.justifyContent = "space-between";
+          graphHeader.style.alignItems = "center";
+          graphHeader.style.marginBottom = "4px";
+          
+          const downloadBtn = document.createElement("button");
+          downloadBtn.textContent = "⬇ Download";
+          downloadBtn.style.padding = "4px 8px";
+          downloadBtn.style.fontSize = "11px";
+          downloadBtn.style.marginLeft = "auto";
+          downloadBtn.addEventListener("click", async () => {
+            const def = window.buildMermaidGraph(parsed);
+            await downloadDiagramForPopup(graphEl, rawSql, def);
+          });
+          graphHeader.appendChild(downloadBtn);
+          
           const inner = document.createElement("div");
+          graphEl.appendChild(graphHeader);
           graphEl.appendChild(inner);
+          
+          const def = window.buildMermaidGraph(parsed);
           window.renderGraph(inner, def);
         }
       }
@@ -58,4 +79,51 @@
       btnBoth.addEventListener("click", () => run("both"));
     });
   });
+
+  async function downloadDiagramForPopup(graphEl, sqlQuery, graphDef) {
+    try {
+      const svgElement = graphEl.querySelector('svg');
+      
+      if (svgElement) {
+        const clonedSvg = svgElement.cloneNode(true);
+        const bbox = svgElement.getBBox();
+        if (!clonedSvg.getAttribute('viewBox') && bbox.width && bbox.height) {
+          clonedSvg.setAttribute('viewBox', `${bbox.x} ${bbox.y} ${bbox.width} ${bbox.height}`);
+          clonedSvg.setAttribute('width', bbox.width);
+          clonedSvg.setAttribute('height', bbox.height);
+        }
+        
+        const svgData = new XMLSerializer().serializeToString(clonedSvg);
+        const svgBlob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(svgBlob);
+        const link = document.createElement('a');
+        link.href = url;
+        
+        const filename = sqlQuery
+          .substring(0, 50)
+          .replace(/[^a-z0-9]/gi, '_')
+          .replace(/_+/g, '_')
+          .toLowerCase() || 'sql_diagram';
+        
+        link.download = `${filename}_diagram.svg`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+      } else {
+        const blob = new Blob([graphDef], { type: 'text/plain' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'sql_diagram.mmd';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+      }
+    } catch (e) {
+      console.error('Download error', e);
+      alert('Failed to download diagram: ' + e.message);
+    }
+  }
 })();

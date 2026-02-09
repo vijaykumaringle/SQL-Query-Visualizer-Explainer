@@ -241,10 +241,23 @@
       downloadBtn.className = "sqlve-download-button";
       downloadBtn.innerHTML = "⬇ Download";
       downloadBtn.setAttribute("title", "Download diagram as SVG");
-      downloadBtn.addEventListener("click", () => {
+      downloadBtn.style.display = "inline-flex";
+      downloadBtn.style.alignItems = "center";
+      downloadBtn.style.gap = "4px";
+      downloadBtn.style.visibility = "visible";
+      downloadBtn.style.opacity = "1";
+      downloadBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        console.log('SQL Visualizer: Download button clicked');
         downloadDiagram(graphContainer, parsed.normalizedSql || rawSql, graphDef);
       });
       graphTitleRow.appendChild(downloadBtn);
+      
+      console.log('SQL Visualizer: Download button created and appended', {
+        downloadBtn: !!downloadBtn,
+        parent: graphTitleRow,
+        parentChildren: graphTitleRow.children.length
+      });
 
       graphContainer.appendChild(graphTitleRow);
 
@@ -313,10 +326,13 @@
 
     const fullscreenBtn = document.createElement("button");
     fullscreenBtn.className = "sqlve-icon-button";
-    fullscreenBtn.innerHTML = "⛶"; // Fullscreen icon
+    fullscreenBtn.textContent = "⛶ Fullscreen";
     fullscreenBtn.setAttribute("aria-label", "Toggle fullscreen");
     fullscreenBtn.setAttribute("title", "Toggle fullscreen");
-    fullscreenBtn.addEventListener("click", () => {
+    fullscreenBtn.style.cssText = "font-size: 11px; padding: 4px 8px; min-width: auto; visibility: visible; opacity: 1; display: inline-flex; align-items: center;";
+    fullscreenBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      console.log('SQL Visualizer: Fullscreen button clicked');
       toggleFullscreen(panel);
     });
 
@@ -336,6 +352,15 @@
 
     header.appendChild(title);
     header.appendChild(headerButtons);
+    
+    // Debug: Log button creation
+    console.log('SQL Visualizer: Panel created with buttons', {
+      explainBtn: !!explainBtn,
+      visualizeBtn: !!visualizeBtn,
+      fullscreenBtn: !!fullscreenBtn,
+      closeBtn: !!closeBtn,
+      headerButtonsChildren: headerButtons.children.length
+    });
 
     const body = document.createElement("div");
     body.className = "sqlve-panel-body";
@@ -372,13 +397,13 @@
     if (isFullscreen) {
       panel.classList.remove("sqlve-panel-fullscreen");
       if (fullscreenBtn) {
-        fullscreenBtn.innerHTML = "⛶";
+        fullscreenBtn.textContent = "⛶ Fullscreen";
         fullscreenBtn.setAttribute("title", "Toggle fullscreen");
       }
     } else {
       panel.classList.add("sqlve-panel-fullscreen");
       if (fullscreenBtn) {
-        fullscreenBtn.innerHTML = "⊟"; // Exit fullscreen icon
+        fullscreenBtn.textContent = "⊟ Exit Fullscreen";
         fullscreenBtn.setAttribute("title", "Exit fullscreen");
       }
     }
