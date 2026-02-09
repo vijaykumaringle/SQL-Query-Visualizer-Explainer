@@ -1,0 +1,24 @@
+{
+  "name": "sql-query-visualizer-explainer-extension",
+  "version": "0.1.0",
+  "description": "Chrome extension that detects SQL queries in GitHub/Bitbucket and provides visual schema graphs and natural language explanations.",
+  "private": true,
+  "scripts": {
+    "lint": "echo \"No linter configured\"",
+    "build": "echo \"No bundler configured; load extension from src files\""
+  },
+  "keywords": [
+    "chrome-extension",
+    "sql",
+    "visualizer",
+    "explainer",
+    "github",
+    "bitbucket"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "libpg-query": "^17.7.3",
+    "mermaid": "^10.9.5"
+  }
+}
